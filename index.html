@@ -916,22 +916,38 @@
     };
 
     // LocalStorage
+    // 내장 데이터 버전: 사이트가 새 자료로 갱신되면 값이 바뀜
+    const EMBEDDED_VERSION = (() => {
+      const s = JSON.stringify(EMBEDDED_DATA);
+      let h = 0;
+      for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+      return String(h);
+    })();
+
     function loadFromStorage() {
       const saved = localStorage.getItem('educationDashboard2026');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        state.schoolInfo = parsed.schoolInfo || state.schoolInfo;
-        if (!state.schoolInfo.schoolName) state.schoolInfo.schoolName = '원묵고등학교';
-        state.agendaData = parsed.agendaData || [];
-        state.isDataLoaded = state.agendaData.length > 0;
-        if (state.isDataLoaded) state.activeTab = 'overview';
-      }
+      if (!saved) return;
+      let parsed;
+      try { parsed = JSON.parse(saved); } catch (e) { return; }
+      state.schoolInfo = parsed.schoolInfo || state.schoolInfo;
+      if (!state.schoolInfo.schoolName) state.schoolInfo.schoolName = '원묵고등학교';
+      // 직접 업로드한 엑셀이고, 그 뒤로 내장 데이터가 바뀌지 않았을 때만 저장본 사용
+      const useSaved = parsed.dataSource === 'upload' &&
+        parsed.embeddedVersion === EMBEDDED_VERSION &&
+        Array.isArray(parsed.agendaData) && parsed.agendaData.length > 0;
+      state.agendaData = useSaved ? parsed.agendaData : EMBEDDED_DATA;
+      state.dataSource = useSaved ? 'upload' : 'embedded';
+      state.isDataLoaded = true;
+      state.activeTab = 'overview';
     }
 
     function saveToStorage() {
+      const uploaded = state.dataSource === 'upload';
       localStorage.setItem('educationDashboard2026', JSON.stringify({
         schoolInfo: state.schoolInfo,
-        agendaData: state.agendaData
+        dataSource: uploaded ? 'upload' : 'embedded',
+        embeddedVersion: EMBEDDED_VERSION,
+        agendaData: uploaded ? state.agendaData : undefined
       }));
     }
 
@@ -2231,6 +2247,7 @@
         }
         
         state.agendaData = data;
+        state.dataSource = 'upload';
         state.isDataLoaded = true;
         saveToStorage();
         render();
